@@ -120,17 +120,17 @@ Before starting, ensure you have:
 First, clone the repository to get access to SQL scripts and setup files:
 
 ```bash
-git clone https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc.git
-cd sfguide-getting-started-openflow-postgresql-cdc
+git clone https://github.com/sfc-gh-aguadalupe/Openflow---Postgres.git
+cd Openflow---Postgres
 ```
 
 **Repository Contents:**
 
-- **`sql/0.init_healthcare.sql`** - PostgreSQL schema and synthetic data initialization
-- **`sql/1.snowflake_setup.sql`** - Snowflake environment setup (role, database, warehouse, network rules)
-- **`sql/2.verify_snapshot.sql`** - Snapshot load verification queries
-- **`sql/3.live_appointments.sql`** - Live CDC event generation script
-- **`sql/4.analytics_queries.sql`** - Real-time analytics query examples
+- **`postgresql/init_healthcare.sql`** - PostgreSQL schema and synthetic data initialization
+- **`postgresql/live_appointments_demo.sql`** - Live CDC event generation script
+- **`snowflake/snowflake_setup.sql`** - Snowflake environment setup (role, database, warehouse, network rules)
+- **`snowflake/verify_snapshot.sql`** - Snapshot load verification queries
+- **`snowflake/analytics_queries.sql`** - Real-time analytics query examples
 
 <!-- ------------------------ -->
 ## Setup PostgreSQL Database
@@ -138,6 +138,8 @@ cd sfguide-getting-started-openflow-postgresql-cdc
 In this section, we'll configure PostgreSQL for CDC and load the healthcare demo data.
 
 ### PostgreSQL Requirements
+
+> **Don't have a PostgreSQL instance yet?** If you need to create a new AWS RDS PostgreSQL instance from scratch, see the comprehensive creation guide in the [PostgreSQL Setup README](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/postgresql/README.md#0-create-aws-rds-postgresql-instance-new-users) - Section 0 includes step-by-step instructions for setting up AWS RDS with logical replication enabled.
 
 This guide assumes you have a PostgreSQL instance already created and available. Before proceeding, ensure your instance meets these requirements:
 
@@ -351,7 +353,7 @@ Now we'll initialize the PostgreSQL database with the healthcare schema, synthet
 
 #### Execute the Initialization Script
 
-The `sql/0.init_healthcare.sql` script will:
+The `postgresql/init_healthcare.sql` script will:
 
 1. Grant replication privileges to the postgres user
 2. Create the `healthcare` schema
@@ -363,10 +365,10 @@ The `sql/0.init_healthcare.sql` script will:
 #### Run the Script
 
 ```bash
-psql -f sql/0.init_healthcare.sql
+psql -f postgresql/init_healthcare.sql
 ```
 
-> **Using a different PostgreSQL client?** If you're using pgAdmin, DBeaver, or another GUI client instead of `psql`, simply open `sql/0.init_healthcare.sql`, copy the entire contents, and execute it in your client's query window. The script contains standard PostgreSQL SQL and will work with any client.
+> **Using a different PostgreSQL client?** If you're using pgAdmin, DBeaver, or another GUI client instead of `psql`, simply open `postgresql/init_healthcare.sql`, copy the entire contents, and execute it in your client's query window. The script contains standard PostgreSQL SQL and will work with any client.
 >
 > **Script Duration**: Approximately 10-15 seconds to complete.
 
@@ -530,7 +532,7 @@ Now we'll set up all required Snowflake objects for the CDC pipeline. This inclu
 
 #### Execute the Setup Script
 
-Open [Workspaces](https://app.snowflake.com/_deeplink/#/workspaces?utm_medium=developer-guides) in Snowsight (**Projects** → **Workspaces**), copy paste the `sql/1.snowflake_setup.sql` script and execute it.
+Open [Workspaces](https://app.snowflake.com/_deeplink/#/workspaces?utm_medium=developer-guides) in Snowsight (**Projects** → **Workspaces**), copy paste the `snowflake/snowflake_setup.sql` script and execute it.
 
 > **IMPORTANT:** Before running the script, update line 64 with your PostgreSQL endpoint:
 >
@@ -843,7 +845,7 @@ Click on the **Parameters** tab and configure the following values:
 | **PostgreSQL JDBC Driver** | `postgresql-42.7.7.jar` | Reference to the PostgreSQL JDBC driver JAR (see upload instructions below) |
 | **PostgreSQL Password** | `<YOUR-PASSWORD>` | Password for the PostgreSQL user (stored as sensitive value) |
 | **PostgreSQL Username** | `postgres` | PostgreSQL username (or the user you configured with REPLICATION privileges) |
-| **Publication Name** | `healthcare_cdc_publication` | Name of the PostgreSQL publication created in [0.init_healthcare.sql](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/0.init_healthcare.sql#L348) |
+| **Publication Name** | `healthcare_cdc_publication` | Name of the PostgreSQL publication created in [init_healthcare.sql](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/postgresql/init_healthcare.sql#L348) |
 | **Replication Slot Name** | Leave empty for auto-generation | Optional. If specified, this exact name will be used for the replication slot. If left empty, Openflow automatically generates a unique name following the pattern `snowflake_connector_<unique_id>`. |
 
 > **Connection URL Format**: The PostgreSQL JDBC URL format is `jdbc:postgresql://HOST:PORT/DATABASE`.
@@ -880,15 +882,15 @@ Click on the **Parameters** tab and configure the following values:
 
 | Parameter | Value | Description |
 |-----------|-------|-------------|
-| **Destination Database** | `QUICKSTART_PGCDC_DB` | Snowflake database where tables will be created (defined in [1.snowflake_setup.sql#L23](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/1.snowflake_setup.sql#L23)) |
+| **Destination Database** | `QUICKSTART_PGCDC_DB` | Snowflake database where tables will be created (defined in [snowflake_setup.sql#L23](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/snowflake/snowflake_setup.sql#L23)) |
 | **Snowflake Account Identifier** | Leave empty | Not required when using session token authentication |
 | **Snowflake Authentication Strategy** | `SNOWFLAKE_SESSION_TOKEN` | Uses the runtime's session for authentication (recommended for SPCS deployments) |
 | **Snowflake Private Key** | Leave empty | Not required when using session token authentication |
 | **Snowflake Private Key File** | Leave empty | Not required when using session token authentication |
 | **Snowflake Private Key Password** | Leave empty | Not required when using session token authentication |
-| **Snowflake Role** | `QUICKSTART_ROLE` | Runtime role with permissions to create tables and write data (defined in [1.snowflake_setup.sql#L20](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/1.snowflake_setup.sql#L20)) |
+| **Snowflake Role** | `QUICKSTART_ROLE` | Runtime role with permissions to create tables and write data (defined in [snowflake_setup.sql#L20](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/snowflake/snowflake_setup.sql#L20)) |
 | **Snowflake Username** | Leave empty | Not required when using session token authentication |
-| **Snowflake Warehouse** | `QUICKSTART_PGCDC_WH` | Warehouse for data processing (defined in [1.snowflake_setup.sql#L26](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/1.snowflake_setup.sql#L26)) |
+| **Snowflake Warehouse** | `QUICKSTART_PGCDC_WH` | Warehouse for data processing (defined in [snowflake_setup.sql#L26](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/snowflake/snowflake_setup.sql#L26)) |
 
 Your completed configuration should look like this:
 
@@ -930,7 +932,7 @@ From **PostgreSQL Source Parameters**:
 - PostgreSQL JDBC Driver
 - PostgreSQL Username
 - PostgreSQL Password
-- Publication Name (`healthcare_cdc_publication` - created in [0.init_healthcare.sql#L348](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/0.init_healthcare.sql#L348))
+- Publication Name (`healthcare_cdc_publication` - created in [init_healthcare.sql#L348](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/postgresql/init_healthcare.sql#L348))
 - Replication Slot Name (auto-generated)
 
 From **PostgreSQL Destination Parameters**:
@@ -1123,9 +1125,9 @@ This query shows the top 5 doctors by appointment volume, demonstrating that rel
 
 ### Run Additional Verification Queries
 
-For comprehensive verification, run the complete verification script from the companion GitHub repository:
+For comprehensive verification, run the complete verification script from the GitHub repository:
 
-📋 **Full Verification Script**: [2.verify_snapshot.sql](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/2.verify_snapshot.sql)
+📋 **Full Verification Script**: [verify_snapshot.sql](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/snowflake/verify_snapshot.sql)
 
 The full script includes additional checks for:
 
@@ -1417,7 +1419,7 @@ The easiest way to generate CDC events is to run the provided SQL script on your
 If you have the environment variables set from earlier, run:
 
 ```bash
-psql -f sql/3.live_appointments.sql
+psql -f postgresql/live_appointments_demo.sql
 ```
 
 Or with explicit connection:
@@ -1427,12 +1429,12 @@ psql -h YOUR_POSTGRES_HOST \
      -p 5432 \
      -U postgres \
      -d postgres \
-     -f sql/3.live_appointments.sql
+     -f postgresql/live_appointments_demo.sql
 ```
 
 #### Option 2: Copy and Paste in pgAdmin or PostgreSQL Client
 
-1. Open the script: [3.live_appointments.sql](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/3.live_appointments.sql)
+1. Open the script: [live_appointments_demo.sql](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/postgresql/live_appointments_demo.sql)
 2. Copy the entire contents
 3. Paste into your PostgreSQL client (pgAdmin, DBeaver, etc.)
 4. Execute the script
@@ -1843,7 +1845,7 @@ Table with appointment details and `_SNOWFLAKE_UPDATED_AT` timestamps
 
 If you prefer SQL over natural language, you can also use the comprehensive analytics script with 20+ pre-built queries:
 
-📋 **Analytics Script**: [4.analytics_queries.sql](https://github.com/Snowflake-Labs/sfguide-getting-started-openflow-postgresql-cdc/blob/main/sql/4.analytics_queries.sql)
+📋 **Analytics Script**: [analytics_queries.sql](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/blob/main/snowflake/analytics_queries.sql)
 
 **Example SQL Queries:**
 
@@ -2128,4 +2130,6 @@ Congratulations! You've successfully built a real-time CDC pipeline from Postgre
 
 ---
 
-**Feedback**: Please provide feedback on this quickstart via [GitHub Issues](https://github.com/Snowflake-Labs/sfquickstarts/issues)
+**Feedback**: Please provide feedback on this quickstart via [GitHub Issues](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres/issues)
+
+**Repository:** [Openflow---Postgres](https://github.com/sfc-gh-aguadalupe/Openflow---Postgres)
