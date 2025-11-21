@@ -1,13 +1,15 @@
-# PostgreSQL CDC Testing & Validation Guide
+# PostgreSQL CDC Setup & Validation Guide
 
-This document provides instructions for testing and validating an **existing** AWS RDS PostgreSQL instance for Change Data Capture (CDC) with Snowflake Openflow.
-
-> **Assumption:** You already have an AWS RDS PostgreSQL instance with logical replication enabled. This guide focuses on client setup, connection testing, and CDC validation.
+This document provides complete instructions for setting up and validating an AWS RDS PostgreSQL instance for Change Data Capture (CDC) with Snowflake Openflow.
 
 ---
 
 ## Table of Contents
 
+**New Users (No PostgreSQL Instance Yet):**
+- [0. Create AWS RDS PostgreSQL Instance](#0-create-aws-rds-postgresql-instance-new-users)
+
+**Existing PostgreSQL Users:**
 1. [Prerequisites](#1-prerequisites)
 2. [Install PostgreSQL Client](#2-install-postgresql-client)
 3. [Password Handling (IMPORTANT)](#3-password-handling-important)
@@ -22,9 +24,339 @@ This document provides instructions for testing and validating an **existing** A
 
 ---
 
-## 1. Prerequisites
+## 0. Create AWS RDS PostgreSQL Instance (New Users)
+
+> **Skip this section if:** You already have an AWS RDS PostgreSQL instance. Jump to [Prerequisites](#1-prerequisites).
+
+This section walks you through creating a new AWS RDS PostgreSQL instance configured for Change Data Capture (CDC).
+
+### Prerequisites for AWS RDS Creation
 
 Before starting, ensure you have:
+
+- ✅ **AWS Account** with console access
+- ✅ **IAM permissions** to create RDS instances, parameter groups, and security groups
+- ✅ **AWS Region selected** (e.g., `us-east-1`, `us-east-2`, `us-west-2`)
+- ✅ **Basic networking knowledge** (VPC, subnets, security groups)
+
+**Estimated Time:** 15-20 minutes
+
+---
+
+### Step 0.1: Create Custom Parameter Group
+
+AWS RDS requires a custom parameter group to enable logical replication for CDC.
+
+#### Navigate to Parameter Groups
+
+1. Sign in to **AWS Console**: https://console.aws.amazon.com/
+2. Navigate to **Services** → **RDS** → **Parameter groups**
+3. Click **Create parameter group**
+
+#### Create Parameter Group
+
+Configure the parameter group:
+
+| Setting | Value |
+|---------|-------|
+| **Parameter group family** | `postgres17` (or match your desired PostgreSQL version: 12, 13, 14, 15, 16, 17) |
+| **Type** | `DB Parameter Group` |
+| **Group name** | `openflow-postgres-cdc-params` |
+| **Description** | `PostgreSQL parameter group with logical replication enabled for CDC` |
+
+Click **Create**.
+
+#### Modify Parameter Group for Logical Replication
+
+1. Click on your newly created parameter group: `openflow-postgres-cdc-params`
+2. Click **Edit parameters**
+3. Search for and modify these parameters:
+
+| Parameter Name | Value | Description |
+|----------------|-------|-------------|
+| **`rds.logical_replication`** | `1` | **REQUIRED** - Enables logical replication and sets `wal_level = logical` |
+| **`max_replication_slots`** | `20` | Maximum number of replication slots (default: 20) |
+| **`max_wal_senders`** | `35` | Maximum number of WAL sender processes (default: 35) |
+
+4. Click **Save changes**
+
+> **Why these parameters?**
+>
+> - `rds.logical_replication = 1` is the **critical** setting that enables CDC on AWS RDS PostgreSQL. This automatically sets `wal_level = logical` and enables the necessary WAL streaming.
+> - `max_replication_slots` defines how many CDC connections can be active simultaneously
+> - `max_wal_senders` defines how many processes can stream WAL data
+
+✅ **Checkpoint:** Parameter group created with `rds.logical_replication = 1`
+
+---
+
+### Step 0.2: Create Security Group
+
+Create a security group that allows PostgreSQL traffic.
+
+#### Navigate to Security Groups
+
+1. AWS Console → **Services** → **EC2** → **Security Groups**
+2. Click **Create security group**
+
+#### Configure Security Group
+
+| Setting | Value |
+|---------|-------|
+| **Security group name** | `openflow-postgres-cdc-sg` |
+| **Description** | `Security group for PostgreSQL CDC demo - allows port 5432` |
+| **VPC** | Select your default VPC or the VPC where you want to run RDS |
+
+#### Add Inbound Rule
+
+Click **Add rule** under **Inbound rules**:
+
+| Setting | Value |
+|---------|-------|
+| **Type** | `PostgreSQL` |
+| **Protocol** | `TCP` |
+| **Port range** | `5432` (auto-filled) |
+| **Source** | `0.0.0.0/0` (Anywhere IPv4) - **for demo only** |
+
+> **⚠️ SECURITY WARNING - PRODUCTION:**
+>
+> Using `0.0.0.0/0` allows connections from anywhere and is **NOT recommended for production**. For production use:
+>
+> - Use your specific IP address or IP range
+> - Use Snowflake's SPCS IP ranges (region-specific)
+> - Configure VPC peering for private connectivity
+> - Use AWS PrivateLink for enhanced security
+>
+> **For this demo/quickstart:** `0.0.0.0/0` is acceptable to simplify setup and testing.
+
+Click **Create security group**.
+
+✅ **Checkpoint:** Security group created allowing inbound traffic on port 5432
+
+---
+
+### Step 0.3: Launch RDS PostgreSQL Instance
+
+Now create the actual PostgreSQL database instance.
+
+#### Navigate to RDS Databases
+
+1. AWS Console → **Services** → **RDS** → **Databases**
+2. Click **Create database**
+
+#### Choose Database Creation Method
+
+- **Creation method**: Select **Standard create** (not Easy create - we need full control)
+
+#### Engine Options
+
+| Setting | Value |
+|---------|-------|
+| **Engine type** | `PostgreSQL` |
+| **Engine version** | `PostgreSQL 17.2-R3` (or latest 17.x version) |
+
+> **Note:** This guide is tested with PostgreSQL 17, but versions 12, 13, 14, 15, and 16 also work. Choose the version that matches your parameter group family.
+
+#### Templates
+
+- Select **Free tier** (if eligible and testing)
+- Or select **Dev/Test** (for non-production)
+- Or select **Production** (for production workloads)
+
+#### Settings
+
+| Setting | Value |
+|---------|-------|
+| **DB instance identifier** | `openflow-postgres-cdc-demo` |
+| **Master username** | `postgres` (default recommended) |
+| **Master password** | Choose a strong password (save this securely!) |
+| **Confirm password** | Re-enter your password |
+
+> **💡 Password Tip:** Avoid passwords with only special characters like backslashes (`\`) if possible, or use the `PGPASSWORD` environment variable method shown later in this guide. For example: `MySecurePass123!` works well.
+
+#### Instance Configuration
+
+**For Free Tier:**
+- **DB instance class**: `db.t3.micro` or `db.t4g.micro` (free tier eligible)
+
+**For Dev/Test or Production:**
+- **DB instance class**: `db.t3.medium` or larger
+- **Burstable classes**: `db.t3` family (cost-effective for testing)
+- **General Purpose**: `db.m5` or `db.m6g` family (production)
+
+#### Storage
+
+| Setting | Value |
+|---------|-------|
+| **Storage type** | `General Purpose SSD (gp3)` (recommended) |
+| **Allocated storage** | `20 GiB` (minimum, adjust as needed) |
+| **Storage autoscaling** | ✅ Enable (optional, recommended) |
+| **Maximum storage threshold** | `100 GiB` (if autoscaling enabled) |
+
+#### Connectivity
+
+| Setting | Value |
+|---------|-------|
+| **Compute resource** | `Don't connect to an EC2 compute resource` |
+| **Network type** | `IPv4` |
+| **Virtual private cloud (VPC)** | Default VPC (or your preferred VPC) |
+| **DB subnet group** | `default` (or create a new one) |
+| **Public access** | **Yes** ⚠️ (required for this demo) |
+| **VPC security group** | Select **Choose existing** |
+| **Existing VPC security groups** | Select `openflow-postgres-cdc-sg` (created earlier) |
+| **Remove default security group** | ✅ Remove the default security group |
+| **Availability Zone** | `No preference` |
+| **Database port** | `5432` (default) |
+
+> **⚠️ Public Access for Demo:**
+>
+> **Public access = Yes** is required for this quickstart to allow:
+> - Your local machine to connect for testing
+> - Snowflake SPCS to connect for CDC
+>
+> **For production:** Use VPC peering or AWS PrivateLink for private connectivity.
+
+#### Database Authentication
+
+| Setting | Value |
+|---------|-------|
+| **Database authentication** | `Password authentication` (default) |
+
+Leave IAM authentication and Kerberos unchecked for this demo.
+
+#### Additional Configuration
+
+**Expand "Additional configuration":**
+
+| Setting | Value |
+|---------|-------|
+| **Initial database name** | `postgres` (default) |
+| **DB parameter group** | Select `openflow-postgres-cdc-params` (created in Step 0.1) ⚠️ **CRITICAL** |
+| **Backup retention period** | `7 days` (default) |
+| **Enable encryption** | ✅ (recommended, default) |
+| **Enable Performance Insights** | ✅ (optional, helpful for monitoring) |
+| **Enable Enhanced monitoring** | ✅ (optional, 60 seconds granularity) |
+| **Enable auto minor version upgrade** | ✅ (recommended) |
+
+> **🚨 CRITICAL:** You **must** select your custom parameter group `openflow-postgres-cdc-params` under **DB parameter group**. If you leave it as `default`, logical replication will NOT be enabled.
+
+#### Estimated Monthly Costs
+
+Review the cost estimate in the right panel. For reference:
+- **Free tier (db.t3.micro, 20GB)**: $0/month (if eligible)
+- **db.t3.medium (20GB, single-AZ)**: ~$60-80/month
+- **db.m5.large (100GB, multi-AZ)**: ~$200-300/month
+
+#### Create Database
+
+Click **Create database** (bottom right).
+
+**Wait for creation**: This takes **5-10 minutes**. The status will show:
+- `Creating` → `Backing-up` → `Available`
+
+✅ **Checkpoint:** RDS instance created and status shows **Available**
+
+---
+
+### Step 0.4: Verify Instance is Running
+
+Once the instance is created, verify its configuration.
+
+#### Check Instance Status
+
+1. AWS Console → **RDS** → **Databases**
+2. Click on `openflow-postgres-cdc-demo`
+3. **Status** should show: **Available** (green)
+
+#### Note Connection Details
+
+Under **Connectivity & security** tab, note these values:
+
+| Detail | Example Value |
+|--------|---------------|
+| **Endpoint** | `openflow-postgres-cdc-demo.abc123xyz.us-east-1.rds.amazonaws.com` |
+| **Port** | `5432` |
+| **VPC** | `vpc-12345678` |
+| **Public accessibility** | `Yes` |
+| **VPC security groups** | `openflow-postgres-cdc-sg` |
+
+**Save the endpoint** - you'll need this for connecting!
+
+#### Verify Parameter Group
+
+1. In the **Configuration** tab
+2. Check **Parameter group**: Should show `openflow-postgres-cdc-params` (not `default`)
+
+If it shows `default`, you need to:
+1. Click **Modify**
+2. Change **DB parameter group** to `openflow-postgres-cdc-params`
+3. Click **Continue** → **Apply immediately** → **Modify DB instance**
+4. **Reboot** the instance after modification (Actions → Reboot)
+
+#### Verify Security Group
+
+1. In the **Connectivity & security** tab
+2. Click on the security group link (e.g., `openflow-postgres-cdc-sg`)
+3. Check **Inbound rules**: Should show PostgreSQL (5432) from `0.0.0.0/0`
+
+✅ **Checkpoint:** Instance is available, parameter group is correct, security group allows port 5432
+
+---
+
+### Step 0.5: Wait for Reboot (If Parameter Group Changed)
+
+If you had to change the parameter group after creation, you **must reboot** the instance for the changes to take effect.
+
+#### Reboot the Instance
+
+1. Select your instance: `openflow-postgres-cdc-demo`
+2. Click **Actions** → **Reboot**
+3. Confirm reboot
+4. Wait 2-3 minutes for instance to restart
+
+**Status will show:** `Rebooting` → `Available`
+
+> **Why reboot?** Parameter changes like `rds.logical_replication` require a restart of the PostgreSQL engine to take effect.
+
+---
+
+### Step 0.6: Verify Logical Replication is Enabled
+
+After the instance is available (and rebooted if parameter group was changed), verify that logical replication is actually enabled.
+
+You'll do this in the next section after installing the PostgreSQL client. For now:
+
+✅ **RDS Instance Creation Complete!**
+
+**What you have:**
+- ✅ AWS RDS PostgreSQL 17 instance running
+- ✅ Custom parameter group with `rds.logical_replication = 1`
+- ✅ Security group allowing connections on port 5432
+- ✅ Public endpoint accessible for connections
+- ✅ Master username and password saved
+
+**Your Connection Details:**
+```
+Endpoint: openflow-postgres-cdc-demo.abc123xyz.us-east-1.rds.amazonaws.com
+Port: 5432
+Database: postgres
+Username: postgres
+Password: <your-password>
+```
+
+**Next Steps:**
+- Continue to [Section 1: Prerequisites](#1-prerequisites) to validate your setup
+- Install PostgreSQL client tools
+- Test connectivity
+- Initialize the healthcare database
+
+---
+
+## 1. Prerequisites
+
+> **New to PostgreSQL?** If you just completed [Section 0: Create AWS RDS PostgreSQL Instance](#0-create-aws-rds-postgresql-instance-new-users), you already have everything below! Continue to [Section 2: Install PostgreSQL Client](#2-install-postgresql-client).
+
+Before starting this section, ensure you have:
 
 - ✅ **AWS RDS PostgreSQL instance** (v11-17) running and accessible
 - ✅ **Logical replication enabled** (`wal_level = logical`, `rds.logical_replication = 1`)
@@ -37,6 +369,8 @@ Before starting, ensure you have:
   - Master password
 
 > **Quick Check:** Can you see your RDS instance in "Available" status in the AWS RDS Console?
+>
+> **Don't have a PostgreSQL instance yet?** Go back to [Section 0: Create AWS RDS PostgreSQL Instance](#0-create-aws-rds-postgresql-instance-new-users).
 
 ---
 

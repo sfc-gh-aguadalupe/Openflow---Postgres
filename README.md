@@ -47,7 +47,8 @@ Complete setup guide for streaming PostgreSQL database changes into Snowflake us
 Follow the guides in order:
 
 1. **[PostgreSQL Setup Guide](postgresql/README.md)**
-   - Configure AWS RDS or other PostgreSQL instance
+   - **New users:** Create AWS RDS PostgreSQL instance from scratch
+   - **Existing users:** Configure AWS RDS or other PostgreSQL instance
    - Enable logical replication
    - Initialize healthcare demo database
    - Create CDC publication
@@ -110,10 +111,11 @@ After setup, test real-time CDC:
 - Snowflake CLI installed ([installation guide](https://docs.snowflake.com/en/developer-guide/snowflake-cli-v2/index))
 
 ### PostgreSQL Database
-- PostgreSQL 12+ (tested with PostgreSQL 17)
-- Cloud-hosted: AWS RDS, GCP Cloud SQL, or Azure Database
-- Network accessible from Snowflake
-- Admin/superuser access for configuration
+- **Option 1:** Create a new AWS RDS PostgreSQL instance (instructions included in [PostgreSQL Setup Guide](postgresql/README.md))
+- **Option 2:** Use existing PostgreSQL 12+ (tested with PostgreSQL 17)
+  - Cloud-hosted: AWS RDS, GCP Cloud SQL, or Azure Database
+  - Network accessible from Snowflake
+  - Admin/superuser access for configuration
 
 ### Tools
 - Terminal/Command Line
@@ -214,12 +216,6 @@ This is a quickstart guide. For production use:
 - Adjust resource sizing
 - Implement monitoring and alerting
 - Follow your organization's governance policies
-
----
-
-## 📝 License
-
-See [LICENSE.txt](LICENSE.txt)
 
 ---
 
